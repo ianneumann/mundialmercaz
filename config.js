@@ -7,5 +7,5 @@
 
 const SUPABASE_CONFIG = {
     url: 'https://rfzviihrsighznkkkvxh.supabase.co',
-    publishableKey: 'sb_publishable_SESg10Qpw9scgiKcdqJ-Zw_vOpFSza6',
+    publishableKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJmenZpaWhyc2lnaHpua2trdnhoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg1MDc0MzQsImV4cCI6MjA5NDA4MzQzNH0.G6ERdtjdGF_y1mxCC7ibyMqsyhQDY6N0YWGk0nXoxLA',
 };
