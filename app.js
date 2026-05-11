@@ -435,16 +435,22 @@ async function onAuthSuccess(session) {
     const user = session?.user;
     if (!user) return;
 
+    // Wait for a guaranteed fresh token before querying.
+    // On page reload, INITIAL_SESSION fires while the token refresh is still
+    // in progress — getSession() waits for that refresh to complete.
+    const { data: { session: validSession } } = await sb.auth.getSession();
+    if (!validSession) return;
+
     await Promise.race([
-        Promise.all([ensurePredictionRow(user.id), loadAllData()]),
+        Promise.all([ensurePredictionRow(validSession.user.id), loadAllData()]),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000))
     ]);
 
-    const profile = allProfiles[user.id];
+    const profile = allProfiles[validSession.user.id];
     currentUser = {
-        id: user.id,
-        email: user.email,
-        displayName: profile?.display_name || user.email.split('@')[0],
+        id: validSession.user.id,
+        email: validSession.user.email,
+        displayName: profile?.display_name || validSession.user.email.split('@')[0],
         isAdmin: profile?.is_admin === true
     };
     enterApp();
@@ -1784,16 +1790,18 @@ async function loadAllData() {
                     hide('splash');
                     sessionStorage.removeItem('auth_reload');
                 } catch (err) {
-                    console.error('Auth success error:', err);
-                    hide('splash');
                     appEntered = false;
                     sessionStorage.removeItem('auth_reload');
+                    if (err.message === 'timeout') {
+                        // INITIAL_SESSION fired while token refresh was in progress.
+                        // TOKEN_REFRESHED will fire shortly and retry automatically.
+                        return;
+                    }
+                    console.error('Auth success error:', err);
+                    hide('splash');
                     show('login-screen');
                     showMainStep();
-                    const msg = err.message === 'timeout'
-                        ? 'No se pudo cargar la aplicación (tiempo de espera agotado).\n\nVerifica que el esquema SQL fue aplicado en Supabase y que el proyecto está activo.\n\nRevisa la consola del navegador (F12) para más detalles.'
-                        : 'Error al cargar datos: ' + (err.message || 'desconocido') + '\n\nRevisa la consola del navegador (F12).';
-                    alert(msg);
+                    alert('Error al cargar datos: ' + (err.message || 'desconocido') + '\n\nRevisa la consola del navegador (F12).');
                 }
                 return;
             }
