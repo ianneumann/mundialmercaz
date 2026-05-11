@@ -428,6 +428,13 @@
         }
     }
 
+    function withTimeout(promise, ms, label) {
+        return Promise.race([
+            promise,
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout:' + label)), ms))
+        ]);
+    }
+
     // ============================================================
     // AUTH SUCCESS: LOAD DATA + ENTER APP
     // ============================================================
@@ -438,13 +445,14 @@ async function onAuthSuccess(session) {
     // Wait for a guaranteed fresh token before querying.
     // On page reload, INITIAL_SESSION fires while the token refresh is still
     // in progress — getSession() waits for that refresh to complete.
-    const { data: { session: validSession } } = await sb.auth.getSession();
+    const { data: { session: validSession } } = await withTimeout(sb.auth.getSession(), 10000, 'session');
     if (!validSession) return;
 
-    await Promise.race([
+    await withTimeout(
         Promise.all([ensurePredictionRow(validSession.user.id), loadAllData()]),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000))
-    ]);
+        15000,
+        'data'
+    );
 
     const profile = allProfiles[validSession.user.id];
     currentUser = {
@@ -1756,10 +1764,13 @@ async function loadAllData() {
 
         // Single handler for all auth state changes
         let appEntered = false;
+        let authRetryCount = 0;
+        const maxAuthRetries = 1;
         sb.auth.onAuthStateChange(async (event, session) => {
             // Handle signout
             if (event === 'SIGNED_OUT') {
                 appEntered = false;
+                authRetryCount = 0;
                 hide('app');
                 show('login-screen');
                 showMainStep();
@@ -1787,14 +1798,37 @@ async function loadAllData() {
                 }
                 try {
                     await onAuthSuccess(session);
+                    authRetryCount = 0;
                     hide('splash');
                     sessionStorage.removeItem('auth_reload');
                 } catch (err) {
                     appEntered = false;
                     sessionStorage.removeItem('auth_reload');
-                    if (err.message === 'timeout') {
-                        // INITIAL_SESSION fired while token refresh was in progress.
-                        // TOKEN_REFRESHED will fire shortly and retry automatically.
+                    if (typeof err.message === 'string' && err.message.startsWith('timeout:')) {
+                        // Retry once to avoid getting stuck on a stale INITIAL_SESSION.
+                        if (authRetryCount < maxAuthRetries) {
+                            authRetryCount += 1;
+                            setTimeout(async () => {
+                                try {
+                                    const { data: { session: freshSession } } = await sb.auth.getSession();
+                                    if (freshSession && !appEntered) {
+                                        await onAuthSuccess(freshSession);
+                                        authRetryCount = 0;
+                                        hide('splash');
+                                        return;
+                                    }
+                                } catch (retryErr) {
+                                    console.error('Auth retry error:', retryErr);
+                                }
+                                hide('splash');
+                                show('login-screen');
+                                showMainStep();
+                            }, 1000);
+                            return;
+                        }
+                        hide('splash');
+                        show('login-screen');
+                        showMainStep();
                         return;
                     }
                     console.error('Auth success error:', err);
